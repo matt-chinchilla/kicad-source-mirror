@@ -1588,8 +1588,12 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
         }
         else if( m_dragRouteOrigin && evt->IsDrag( BUT_LEFT ) )
         {
-            // A route started by a press and drag: the held drag only moves the head.
-            updateEndItem( *evt );
+            // A route started by a press and drag: the held drag only moves the head. The
+            // dispatcher sends no motion while a button is dragged, and updateEndItem reads
+            // a drag as a fast click at its origin, so the head follows a motion made of it.
+            TOOL_EVENT moved( TC_MOUSE, TA_MOUSE_MOTION, evt->Modifier() );
+            moved.SetMousePosition( evt->Position() );
+            updateEndItem( moved );
             m_router->Move( m_endSnapPoint, m_endItem );
         }
         else if( m_dragRouteOrigin && evt->IsMouseUp( BUT_LEFT ) )
@@ -1599,15 +1603,12 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             m_dragRouteOrigin.reset();
 
             updateEndItem( *evt );
+            m_router->Move( m_endSnapPoint, m_endItem );
 
             // A release near the press was a click: the route goes on following the pointer.
-            if( ( released - pressed ).EuclideanNorm() < DRAG_ROUTE_CLICK_SLOP )
+            // Else the release ends the stretch there, as a double click does.
+            if( ( released - pressed ).EuclideanNorm() >= DRAG_ROUTE_CLICK_SLOP )
             {
-                m_router->Move( m_endSnapPoint, m_endItem );
-            }
-            else
-            {
-                // The release ends the stretch there, as a double click does.
                 m_router->FixRoute( m_endSnapPoint, m_endItem, true, false );
                 break;
             }
