@@ -18,10 +18,15 @@
  *
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ * Modified by Circuit Center Inc on 2026-12-11: m_dragRouteOrigin, the press of a route started
+ * by a press and drag while its button is held.
  */
 
 #ifndef __ROUTER_TOOL_H
 #define __ROUTER_TOOL_H
+
+#include <optional>
 
 #include "pns_tool_base.h"
 
@@ -106,6 +111,9 @@ private:
     bool                         m_inRouteSelected;
 
     bool                         m_startWithVia;         // User pressed V before routing started
+
+    // Set while a route started by a press and drag is held: the press, in world coordinates.
+    std::optional<VECTOR2D>      m_dragRouteOrigin;
 };
 
 #endif
