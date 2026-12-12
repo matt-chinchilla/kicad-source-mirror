@@ -27,6 +27,8 @@
  * Modified by Circuit Center Inc on 2026-11-23: under __EMSCRIPTEN__ Enumerate Pads tells the
  * host when its interactive loop ends (window.kicadHostFpEdit.onNotice, enumerateEnd, with
  * whether the new numbers were kept).
+ * Modified by Circuit Center Inc on 2026-12-11: Enumerate Pads' sweep started by a drag runs from the
+ *   press, not from where the drag's first event arrives.
  */
 
 
@@ -532,7 +534,9 @@ int PAD_TOOL::EnumeratePads( const TOOL_EVENT& aEvent )
             // Be sure the old cursor mouse position was initialized:
             if( isFirstPoint )
             {
-                oldMousePos = mousePos;
+                // A drag sweeps from where it was pressed (its first event comes only once
+                // the pointer has left the drag threshold).
+                oldMousePos = evt->IsDrag( BUT_LEFT ) ? VECTOR2I( evt->DragOrigin() ) : mousePos;
                 isFirstPoint = false;
             }
 

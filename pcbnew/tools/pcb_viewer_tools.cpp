@@ -19,6 +19,9 @@
  * or you may search the http://www.gnu.org website for the version 2 license,
  * or you may write to the Free Software Foundation, Inc.,
  * 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA
+ *
+ * Modified by Circuit Center Inc on 2026-12-11: a measurement started by a drag starts at the press,
+ *   snapped as the cursor is, not where the drag's first event arrives.
  */
 
 #include "tools/pcb_viewer_tools.h"
@@ -365,7 +368,12 @@ int PCB_VIEWER_TOOLS::MeasureTool( const TOOL_EVENT& aEvent )
         // click or drag starts
         else if( !originSet && ( evt->IsDrag( BUT_LEFT ) || evt->IsClick( BUT_LEFT ) ) )
         {
-            twoPtMgr.SetOrigin( cursorPos );
+            // A drag starts where it was pressed: its first event comes only once the
+            // pointer has left the drag threshold.
+            VECTOR2I origin = evt->IsDrag( BUT_LEFT ) ? grid.BestSnapAnchor( evt->DragOrigin(), nullptr )
+                                                      : cursorPos;
+
+            twoPtMgr.SetOrigin( origin );
             twoPtMgr.SetEnd( cursorPos );
 
             controls.CaptureCursor( true );
