@@ -18,6 +18,11 @@
  *
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ * Modified by Circuit Center Inc on 2026-12-11: a press and drag with the router on and idle
+ * starts a route at the press, as a click there would, instead of passing the drag to the
+ * selection tool's box; while the button is held the drag only moves the head, and the release
+ * ends the stretch there (a release near the press is taken as a click).
  */
 
 #include <wx/filedlg.h>
@@ -131,6 +136,9 @@ enum VIA_ACTION_FLAGS
     SELECT_LAYER = VIA_MASK + 1,    ///< Ask user to select layer before adding via
 };
 
+
+// A press and drag whose release lands within this many screen pixels of the press is a click.
+static constexpr double DRAG_ROUTE_CLICK_SLOP = 20.0;
 
 // Actions, being statically-defined, require specialized I18N handling.  We continue to
 // use the _() macro so that string harvesting by the I18N framework doesn't have to be
@@ -1578,6 +1586,32 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
                 frame()->ShowInfoBarError( m_router->FailureReason(), true );
             }
         }
+        else if( m_dragRouteOrigin && evt->IsDrag( BUT_LEFT ) )
+        {
+            // A route started by a press and drag: the held drag only moves the head.
+            updateEndItem( *evt );
+            m_router->Move( m_endSnapPoint, m_endItem );
+        }
+        else if( m_dragRouteOrigin && evt->IsMouseUp( BUT_LEFT ) )
+        {
+            const VECTOR2D pressed = getView()->ToScreen( *m_dragRouteOrigin );
+            const VECTOR2D released = getView()->ToScreen( evt->Position() );
+            m_dragRouteOrigin.reset();
+
+            updateEndItem( *evt );
+
+            // A release near the press was a click: the route goes on following the pointer.
+            if( ( released - pressed ).EuclideanNorm() < DRAG_ROUTE_CLICK_SLOP )
+            {
+                m_router->Move( m_endSnapPoint, m_endItem );
+            }
+            else
+            {
+                // The release ends the stretch there, as a double click does.
+                m_router->FixRoute( m_endSnapPoint, m_endItem, true, false );
+                break;
+            }
+        }
         else if( evt->IsClick( BUT_LEFT )
                      || evt->IsDrag( BUT_LEFT )
                      || evt->IsAction( &PCB_ACTIONS::routeSingleTrack ) )
@@ -1941,6 +1975,7 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
     m_router->SetMode( mode );
     m_cancelled = false;
     m_startWithVia = false;
+    m_dragRouteOrigin.reset();
 
     if( aEvent.HasPosition() )
         m_toolMgr->PrimeTool( aEvent.Position() );
@@ -2005,6 +2040,26 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
 
             if( evt->HasPosition() )
                 performRouting( evt->Position() );
+        }
+        else if( evt->IsDrag( BUT_LEFT ) )
+        {
+            // A press and drag starts a route at the press, as a click there would; the
+            // drag is never passed on, so the selection tool draws no box. The press is
+            // taken once: until its release, a drag whose route ended or never began is
+            // swallowed.
+            if( !m_dragRouteOrigin )
+            {
+                TOOL_EVENT pressed = *evt;
+                pressed.SetMousePosition( evt->DragOrigin() );
+                updateStartItem( pressed );
+                m_dragRouteOrigin = evt->DragOrigin();
+                performRouting( evt->DragOrigin() );
+            }
+        }
+        else if( evt->IsMouseUp( BUT_LEFT ) )
+        {
+            m_dragRouteOrigin.reset();
+            evt->SetPassEvent();
         }
         else if( evt->IsAction( &ACT_PlaceThroughVia ) )
         {
