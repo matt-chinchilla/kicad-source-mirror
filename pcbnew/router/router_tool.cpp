@@ -22,7 +22,9 @@
  * Modified by Circuit Center Inc on 2026-12-11: a press and drag with the router on and idle
  * starts a route at the press, as a click there would, instead of passing the drag to the
  * selection tool's box; while the button is held the drag only moves the head, and the release
- * ends the stretch there (a release near the press is taken as a click).
+ * ends the stretch there (a release near the press is taken as a click). A press is used once,
+ * a press and drag in a live route fixes a corner and draws a stretch from it, and a stretch
+ * the router cannot fix keeps following the pointer.
  */
 
 #include <wx/filedlg.h>
@@ -1458,8 +1460,11 @@ bool ROUTER_TOOL::finishInteractive()
 }
 
 
-void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition, std::optional<VECTOR2D> aDragOrigin )
 {
+    // The press of a drag stretch while its button is held, in world coordinates.
+    std::optional<VECTOR2D> dragOrigin = aDragOrigin;
+
     m_router->ClearViewDecorations();
 
     if( !prepareInteractive( aStartPosition ) )
@@ -1586,9 +1591,9 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
                 frame()->ShowInfoBarError( m_router->FailureReason(), true );
             }
         }
-        else if( m_dragRouteOrigin && evt->IsDrag( BUT_LEFT ) )
+        else if( dragOrigin && evt->IsDrag( BUT_LEFT ) )
         {
-            // A route started by a press and drag: the held drag only moves the head. The
+            // A drag stretch: the held drag only moves the head. The
             // dispatcher sends no motion while a button is dragged, and updateEndItem reads
             // a drag as a fast click at its origin, so the head follows a motion made of it.
             TOOL_EVENT moved( TC_MOUSE, TA_MOUSE_MOTION, evt->Modifier() );
@@ -1596,20 +1601,21 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             updateEndItem( moved );
             m_router->Move( m_endSnapPoint, m_endItem );
         }
-        else if( m_dragRouteOrigin && evt->IsMouseUp( BUT_LEFT ) )
+        else if( dragOrigin && evt->IsMouseUp( BUT_LEFT ) )
         {
-            const VECTOR2D pressed = getView()->ToScreen( *m_dragRouteOrigin );
+            const VECTOR2D pressed = getView()->ToScreen( *dragOrigin );
             const VECTOR2D released = getView()->ToScreen( evt->Position() );
-            m_dragRouteOrigin.reset();
+            dragOrigin.reset();
 
             updateEndItem( *evt );
             m_router->Move( m_endSnapPoint, m_endItem );
 
             // A release near the press was a click: the route goes on following the pointer.
-            // Else the release ends the stretch there, as a double click does.
-            if( ( released - pressed ).EuclideanNorm() >= DRAG_ROUTE_CLICK_SLOP )
+            // Else the release ends the stretch there, as a double click does; a stretch the
+            // router cannot fix (a collision it may not lay) keeps following the pointer.
+            if( ( released - pressed ).EuclideanNorm() >= DRAG_ROUTE_CLICK_SLOP
+                    && m_router->FixRoute( m_endSnapPoint, m_endItem, true, false ) )
             {
-                m_router->FixRoute( m_endSnapPoint, m_endItem, true, false );
                 break;
             }
         }
@@ -1639,6 +1645,11 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             updateEndItem( *evt );
             m_router->Move( m_endSnapPoint, m_endItem );
             m_startItem = nullptr;
+
+            // The first drag of a press in a live route fixed a corner at its origin, as
+            // KiCad's fast click does; the rest of the press draws a stretch from there.
+            if( evt->IsDrag( BUT_LEFT ) )
+                dragOrigin = evt->DragOrigin();
         }
         else if( evt->IsAction( &ACT_SwitchPosture ) )
         {
@@ -1976,7 +1987,10 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
     m_router->SetMode( mode );
     m_cancelled = false;
     m_startWithVia = false;
-    m_dragRouteOrigin.reset();
+
+    // A left press that went down while the router was idle: only it may start a drag route,
+    // and only once.
+    bool idlePress = false;
 
     if( aEvent.HasPosition() )
         m_toolMgr->PrimeTool( aEvent.Position() );
@@ -2037,29 +2051,38 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
               || evt->IsAction( &PCB_ACTIONS::routeSingleTrack )
               || evt->IsAction( &PCB_ACTIONS::routeDiffPair ) )
         {
+            if( evt->IsClick( BUT_LEFT ) )
+                idlePress = false;
+
             updateStartItem( *evt );
 
             if( evt->HasPosition() )
                 performRouting( evt->Position() );
         }
+        else if( evt->IsMouseDown( BUT_LEFT ) )
+        {
+            idlePress = true;
+            evt->SetPassEvent();
+        }
         else if( evt->IsDrag( BUT_LEFT ) )
         {
             // A press and drag starts a route at the press, as a click there would; the
-            // drag is never passed on, so the selection tool draws no box. The press is
-            // taken once: until its release, a drag whose route ended or never began is
-            // swallowed.
-            if( !m_dragRouteOrigin )
+            // drag is never passed on, so the selection tool draws no box. Only a press that
+            // went down here starts one, and only once: the rest of a press that ended a
+            // route, or whose route ended or never began, is swallowed.
+            if( idlePress )
             {
+                idlePress = false;
+
                 TOOL_EVENT pressed = *evt;
                 pressed.SetMousePosition( evt->DragOrigin() );
                 updateStartItem( pressed );
-                m_dragRouteOrigin = evt->DragOrigin();
-                performRouting( evt->DragOrigin() );
+                performRouting( evt->DragOrigin(), evt->DragOrigin() );
             }
         }
         else if( evt->IsMouseUp( BUT_LEFT ) )
         {
-            m_dragRouteOrigin.reset();
+            idlePress = false;
             evt->SetPassEvent();
         }
         else if( evt->IsAction( &ACT_PlaceThroughVia ) )

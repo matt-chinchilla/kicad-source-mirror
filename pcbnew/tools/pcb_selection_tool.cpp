@@ -22,6 +22,9 @@
  * or you may search the http://www.gnu.org website for the version 2 license,
  * or you may write to the Free Software Foundation, Inc.,
  * 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA
+ *
+ * Modified by Circuit Center Inc on 2026-12-11: a lasso drawn by a drag starts at the press, not where
+ *   the drag's first event arrives.
  */
 
 #include <cmath>
@@ -1397,6 +1400,11 @@ int PCB_SELECTION_TOOL::SelectPolyArea( const TOOL_EVENT& aEvent )
                 || evt->IsClick( BUT_LEFT )
                 || evt->IsAction( &ACTIONS::cursorClick ) )
         {
+            // A lasso drawn by a drag starts where it was pressed (its first event comes only
+            // once the pointer has left the drag threshold).
+            if( points.PointCount() == 0 && evt->IsDrag( BUT_LEFT ) )
+                points.Append( evt->DragOrigin() );
+
             points.Append( evt->Position() );
         }
         else if(   evt->IsDblClick( BUT_LEFT )

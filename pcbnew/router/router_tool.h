@@ -19,8 +19,8 @@
  * You should have received a copy of the GNU General Public License along
  * with this program.  If not, see <http://www.gnu.org/licenses/>.
  *
- * Modified by Circuit Center Inc on 2026-12-11: m_dragRouteOrigin, the press of a route started
- * by a press and drag while its button is held.
+ * Modified by Circuit Center Inc on 2026-12-11: performRouting takes the press of a route
+ * started by a press and drag.
  */
 
 #ifndef __ROUTER_TOOL_H
@@ -75,7 +75,8 @@ public:
     void UpdateMessagePanel();
 
 private:
-    void performRouting( VECTOR2D aStartPosition );
+    void performRouting( VECTOR2D aStartPosition,
+                         std::optional<VECTOR2D> aDragOrigin = std::nullopt );
     void performDragging( int aMode = PNS::DM_ANY );
     void breakTrack();
     void restoreSelection( const PCB_SELECTION& aOriginalSelection );
@@ -111,9 +112,6 @@ private:
     bool                         m_inRouteSelected;
 
     bool                         m_startWithVia;         // User pressed V before routing started
-
-    // Set while a route started by a press and drag is held: the press, in world coordinates.
-    std::optional<VECTOR2D>      m_dragRouteOrigin;
 };
 
 #endif
