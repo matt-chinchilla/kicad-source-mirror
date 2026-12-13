@@ -307,19 +307,14 @@ SYMBOL_EDIT_FRAME::~SYMBOL_EDIT_FRAME()
 
     setSymWatcher( nullptr );
 
-    if( IsSymbolFromSchematic() )
-    {
-        delete m_symbol;
-        m_symbol = nullptr;
-
-        SCH_SCREEN* screen = GetScreen();
-        delete screen;
-        m_isSymbolFromSchematic = false;
-    }
-
 #ifdef __EMSCRIPTEN__
-    // A symbol the host opened lives on a screen of its own, not on a library buffer's (a
-    // placed one was freed just above). The tools are shut down: no selection to clear.
+    // A symbol the host opened lives on a screen of its own, placed or not, so it is freed
+    // here, once, BEFORE KiCad's own branch for a placed symbol. That branch frees the screen
+    // and leaves the frame naming it; run first, it left this block to read the freed screen
+    // back from GetScreen() and free it a second time (build T20: a trap in this destructor,
+    // "table index is out of bounds", each time a frame holding a placed symbol was let go).
+    // The undo copies go while the symbol and its screen are still there. The tools are shut
+    // down: no selection to clear.
     if( m_ccHost )
     {
         ClearUndoRedoList();
@@ -330,12 +325,26 @@ SYMBOL_EDIT_FRAME::~SYMBOL_EDIT_FRAME()
         m_symbol = nullptr;
 
         if( screen && screen != m_dummyScreen )
+        {
+            SetScreen( m_dummyScreen );
             delete screen;
+        }
 
         m_ccHost = false;
+        m_isSymbolFromSchematic = false;
         ccFreeAncestors();
     }
 #endif
+
+    if( IsSymbolFromSchematic() )
+    {
+        delete m_symbol;
+        m_symbol = nullptr;
+
+        SCH_SCREEN* screen = GetScreen();
+        delete screen;
+        m_isSymbolFromSchematic = false;
+    }
 
     // current screen is destroyed in EDA_DRAW_FRAME
     SetScreen( m_dummyScreen );
